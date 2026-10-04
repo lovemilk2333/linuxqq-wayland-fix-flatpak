@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=QQ（Flatpak，Wayland修复版）
+Name[en]=QQ (Flatpak, Wayland Fix)
+Comment=通过 Flatpak 启动并加载 linuxqq-wayland-fix 修复
+Comment[en]=Launch Flatpak QQ with linuxqq-wayland-fix
+Exec=linuxqq-wayland-fix %U
+Icon=com.qq.QQ
+Terminal=false
+Categories=Network;InstantMessaging;
+StartupWMClass=QQ

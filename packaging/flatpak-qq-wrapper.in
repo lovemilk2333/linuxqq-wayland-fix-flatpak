@@ -1,0 +1,29 @@
+#!/bin/bash
+# Adapter for linuxqq-wayland-fix's existing QQ_WAYLAND_FIX_QQ hook.
+set -u
+
+APP_ID="${QQ_WAYLAND_FIX_FLATPAK:-com.qq.QQ}"
+LIBDIR="@LIBEXECDIR@"
+preload="${LD_PRELOAD:-}"
+
+if ! command -v flatpak >/dev/null 2>&1; then
+    echo "/opt/QQ/qq: flatpak command not found" >&2
+    exit 127
+fi
+
+# Do not load the fix libraries into the host-side Flatpak client. They are
+# mounted read-only and preloaded only in the application sandbox.
+unset LD_PRELOAD
+args=(run --nofilesystem=host --nofilesystem=home "--filesystem=$LIBDIR:ro"
+    "--env=LD_PRELOAD=$preload")
+
+for name in XDG_SESSION_TYPE MESA_SHADER_CACHE_DISABLE \
+            QQ_WL_NATIVE_DISABLE QQ_WL_FRAME_REUSE_DISABLE QQ_VOICE_LATENCY_MSEC \
+            QQ_CLIPBOARD_FIX_DISABLE QQ_CLIPBOARD_FIX_FORCE \
+            QQ_SCREENSHOT_FIX_DISABLE QQ_SCREENSHOT_KDE QQ_BORDER_FIX_DISABLE; do
+    if [[ -v $name ]]; then
+        args+=("--env=$name=${!name}")
+    fi
+done
+
+exec flatpak "${args[@]}" "$APP_ID" "$@"

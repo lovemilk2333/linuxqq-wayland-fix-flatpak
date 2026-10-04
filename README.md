@@ -65,7 +65,13 @@ XWayaland 和各个桌面的 xdg-desktop-portal 需要正常工作，以下是�
 
 QQ 本体需另外安装（[官方下载](https://im.qq.com/linuxqq/)）。
 
-这个项目目前仅支持原生的 `linuxqq` 和 Appimage 版的 `linuxqq-appimage`，Flatpak之类的沙盒版暂不支持。
+原有启动器继续面向原生 `linuxqq` 和 AppImage 版 `linuxqq-appimage`。Flatpak 版使用独立适配器，不修改 QQ 部署内容，也不改动上游启动脚本；它通过上游已有的 `QQ_WAYLAND_FIX_QQ` 入口调用 Flatpak。
+
+安装好本修复后，可运行下面的适配脚本。它会把包装器安装到原版启动器会搜索的 `/opt/QQ/qq`，并安装独立的「QQ（Flatpak，Wayland修复版）」应用菜单项；Flatpak 更新后仍通过 `flatpak run com.qq.QQ` 启动当前部署，无需追踪 commit 路径。若 `/opt/QQ/qq` 已存在非本适配器文件，脚本会拒绝覆盖。默认修复库目录是 `/usr/lib/linuxqq-wayland-fix`，使用其他安装前缀时需相应设置 `LIBEXECDIR`。
+
+```bash
+sudo bash packaging/install-flatpak-wrapper.sh
+```
 
 - Arch Linux
 
@@ -154,4 +160,3 @@ linuxqq-wayland-fix --doctor
 ## 许可证
 
 MIT。`protocol/` 下的协议描述文件保留其原有版权声明。
-
