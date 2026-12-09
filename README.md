@@ -47,6 +47,20 @@
 
   https://github.com/user-attachments/assets/36b6b031-19d0-4af2-9def-4e1a63a7ce11
   
+- 语音消息
+
+  Linux QQ 收到的语音消息只显示「暂不支持该功能，请用手机 QQ 查看」：QQ 的语音播放模块在 Linux 包里是 macOS 版本，加载不了。
+
+  修复后语音气泡恢复成 QQ 原生的样子，可以播放、暂停、拖动进度，并且支持转文字。
+
+  https://github.com/user-attachments/assets/5b993fe9-9b7f-4acb-bbd8-fef20a83207a
+
+- 语音延迟
+
+  语音通话时对方要 3 秒多才能听到你说话：QQ 的语音引擎打开麦克风时不指定缓冲大小，PipeWire / PulseAudio 默认按 2 秒一块交付录音，再加上编码和网络延迟，就是 3 秒多。
+
+  修复后只把语音通话的录音缓冲改为 30 ms，对方听到的延迟降到 0.2～0.5 秒，不影响 QQ 的其它音频。可以用 `QQ_VOICE_LATENCY_MSEC` 调整毫秒数，设为 0 恢复原样。
+
 >除此之外还有更多异常。详细的逆向分析和原理见由 Deepseek V4.1 Flash 和 Opus 5.5 排查生成的：[docs/原理详解.md](docs/原理详解.md)。
 
 ## 注意事项和兼容性
@@ -176,6 +190,7 @@ linuxqq-wayland-fix uninstall   # 恢复原样
 - 使用 Easy Effects 时，需在它的输入和输入排除名单里都加上 `TRAE`，否则 QQ 一开共享就会崩；
 - 流畅度取决于 QQ 自己的编码，大概只有 20 帧左右；
 - 观看别人共享时出现花屏或者显示不全的情况可以尝试调整`QQ_WAYLAND_FIX_ANGLE`环境变量的值，具体可用的值通过`linuxqq-wayland-fix -h`命令查看。详见 [原理详解](docs/原理详解.md#附观看共享花屏)。
+- QQ 自带的视频播放器解不了 HEVC（H.265）视频，只有黑屏（X11 下也一样）。修复版会按编码判断：QQ 能播的（H.264、VP9、AV1）照常用 QQ 播，播不了的（HEVC、10bit H.264、mkv 等）直接交给系统默认的视频播放器；系统没有默认视频播放器时不转。不想转可设 `QQ_WAYLAND_FIX_VIDEO_PLAYER=qq`。
 
 详细说明见 [常见问题与排错](docs/常见问题与排错.md)。
 

@@ -12,7 +12,7 @@
 #   QQ_WAYLAND_FIX_QQ         QQ 的启动命令（默认先找 PATH 里的 linuxqq，再找 /opt/QQ/qq，最后找 Flatpak com.qq.QQ；
 #                             设为 flatpak 或 com.qq.QQ 可强制走 Flatpak 版）
 #   QQ_WAYLAND_FIX_LOG        日志文件（默认 $XDG_RUNTIME_DIR/linuxqq-wayland-fix.log）
-#   QQ_WAYLAND_FIX_ANGLE      ANGLE 后端：auto（默认，检测到 Vulkan 时用 vulkan）| vulkan | swiftshader | off
+#   QQ_WAYLAND_FIX_ANGLE      ANGLE 后端：auto（默认，检测到 Vulkan 且显示 GPU 不是 NVIDIA 时用 vulkan）| vulkan | swiftshader | off
 #                             auto 下 vulkan 画不出窗口时会自动改用默认后端重开，并记住这块显卡（QQ 更新后重试）
 #   VK_DRIVER_FILES           Vulkan 设备列表。混合显卡下不设时，启动器会自动限定到显示 GPU
 #                             （规避观看共享花屏，见 docs/原理详解.md#附观看共享花屏）；自己设了就不动
@@ -25,7 +25,10 @@
 #   QQ_CLIPBOARD_FIX_FORCE=1   强制启用剪贴板修复（KDE 上默认禁用，仅供测试）
 #   QQ_SCREENSHOT_FIX_DISABLE=1 关闭截图防闪退（排查问题用）
 #   QQ_SCREENSHOT_KDE=0       关闭 KDE 的 KWin ScreenShot2 截图路径（排查问题用）
-#   QQ_BORDER_FIX_DISABLE=1   关闭窗口修补（共享边框隐藏、截图覆盖层标题与全屏；排查问题用）
+#   QQ_BORDER_FIX_DISABLE=1   关闭窗口修补（共享边框隐藏、截图覆盖层标题与全屏、视频转系统播放器；排查问题用）
+#   QQ_PTT_FIX_DISABLE=1      关闭语音消息播放（QQ 里的语音照旧显示「暂不支持该功能」）
+#   QQ_WAYLAND_FIX_VIDEO_PLAYER  QQ 播不了的视频（HEVC/H.265、10bit H.264、mkv 等，原本黑屏）交给谁：
+#                             auto（默认，有默认视频播放器就交给它）| system | qq（不转，保持黑屏）
 
 set -u
 
@@ -37,6 +40,8 @@ SCREENSHOT_LIB="$LIBDIR/libqq-screenshot.so"
 BORDERFIX_LIB="$LIBDIR/libqq-borderfix.so"
 FLATPAK_QQ_ID=com.qq.QQ
 FLATPAK_LIBDIR="${XDG_CACHE_HOME:-$HOME/.cache}/linuxqq-wayland-fix/flatpak-lib"
+INJECT_LIB="$LIBDIR/libqq-inject.so"
+INJECT_ENTRY="$LIBDIR/inject/main.cjs"
 LOG="${QQ_WAYLAND_FIX_LOG:-${XDG_RUNTIME_DIR:-/tmp}/linuxqq-wayland-fix.log}"
 QQ_CRASH_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/QQ/crash_files"
 FLATPAK_QQ_CRASH_DIR="$HOME/.var/app/$FLATPAK_QQ_ID/config/QQ/crash_files"
@@ -357,7 +362,7 @@ vulkan_available() {
 angle_mode() {
     case "${QQ_WAYLAND_FIX_ANGLE:-auto}" in
         auto)
-            if vulkan_available && ! angle_vulkan_failed; then echo vulkan; else echo none; fi
+            if vulkan_available && ! angle_vulkan_failed && ! display_on_nvidia; then echo vulkan; else echo none; fi
             ;;
         vulkan | swiftshader) echo "${QQ_WAYLAND_FIX_ANGLE}" ;;
         off | default | none | "") echo none ;;
@@ -390,6 +395,13 @@ display_gpu_vendor() {
     local d
     d=$(display_gpu_dev) || return 1
     cat "$d/vendor"
+}
+
+# 显示 GPU 是 NVIDIA：auto 不选 vulkan。NVIDIA 的 Vulkan 路径可用时观看共享照样花屏
+# （见 docs/原理详解.md#附观看共享花屏），vulkan 后端规避不了；而且 QQ 3.2.35 起在
+# NVIDIA 上导入 DMA-BUF 失败，GPU 进程连崩、窗口出不来（issue #64）。
+display_on_nvidia() {
+    [[ "$(display_gpu_vendor 2>/dev/null)" == 0x10de ]]
 }
 
 # ANGLE Vulkan 在部分显卡上画不出窗口（issue #48：Intel 核显上 Skia 建不了 SkSurface，GPU 进程连崩，
@@ -444,8 +456,9 @@ process_alive() {
 }
 
 # 启动阶段的监视（后台运行；$1 是 QQ 主进程，即 exec 之前的启动器自己，其余是 QQ 的参数）：
-# 20 秒内 GPU 进程因为建不了 SkSurface 崩了两次以上，就记下这块显卡（angle_fallback_key），
-# 结束 QQ，改用默认后端重开。日志每次启动都会截断，所以直接数整个文件。
+# 20 秒内 GPU 进程崩了 3 次以上，或崩了 2 次且日志里有 ANGLE Vulkan 画不出来的特征
+# （#48：建不了 SkSurface；#64：DMA-BUF 导入失败），就记下这块显卡（angle_fallback_key），
+# 结束 QQ，改用默认后端重开。主进程这时还活着，只是没有窗口。日志每次启动都会截断，所以直接数整个文件。
 watch_angle_vulkan() {
     local qq_pid=$1 i preload=${LD_PRELOAD-}
     shift
@@ -453,9 +466,9 @@ watch_angle_vulkan() {
     for ((i = 0; i < 40; i++)); do
         sleep 0.5
         process_alive "$qq_pid" || return 0
-        LC_ALL=C awk '/Unable to initialize SkSurface/ { s++ }
+        LC_ALL=C awk '/Unable to initialize SkSurface|Unable to initialize binding from pixmap|DmaBufImageSiblingVkLinux/ { s++ }
                       /GPU process exited unexpectedly/ { g++ }
-                      END { exit !(s >= 1 && g >= 2) }' "$LOG" && break
+                      END { exit !(g >= 3 || (s >= 1 && g >= 2)) }' "$LOG" && break
     done
     (( i < 40 )) || return 0
 
@@ -483,6 +496,34 @@ watch_angle_vulkan() {
 clipboard_auto_disabled() {
     [[ -z "${QQ_CLIPBOARD_FIX_FORCE:-}" ]] || return 1
     [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* || -n "${KDE_FULL_SESSION:-}" ]]
+}
+
+# QQ 播不了的视频交给系统播放器（libqq-borderfix 按编码判断，拦下 QQ 的「视频播放器」窗口，改用 xdg-open）。
+# auto：有 xdg-open、且 video/mp4 有默认应用时才转，否则保留 QQ 自己的播放器，
+# 免得点视频没反应。QQ 自带的 Chromium 没有 VA-API、libffmpeg 也没有 HEVC 解码器，HEVC 视频只会黑屏。
+video_player_mode() {
+    case "${QQ_WAYLAND_FIX_VIDEO_PLAYER:-auto}" in
+        qq | system) echo "$QQ_WAYLAND_FIX_VIDEO_PLAYER" ;;
+        *)
+            if command -v xdg-open >/dev/null 2>&1 && [[ -n "$(default_video_app)" ]]; then
+                echo system
+            else
+                echo qq
+            fi
+            ;;
+    esac
+}
+
+# video/mp4 的默认应用（.desktop 名），没有就输出空。
+default_video_app() {
+    command -v xdg-mime >/dev/null 2>&1 || return 0
+    LD_PRELOAD= xdg-mime query default video/mp4 2>/dev/null | head -1
+}
+
+# 语音消息播放：libqq-inject.so 把 QQ 主进程的入口换成 inject/main.cjs，接管 QQ 的音频接口。
+ptt_enabled() {
+    [[ -z "${QQ_PTT_FIX_DISABLE:-}" || "${QQ_PTT_FIX_DISABLE}" == 0 ]] &&
+        [[ -r "$INJECT_LIB" && -r "$INJECT_ENTRY" && -x "$LIBDIR/qq-ptt-decode" ]]
 }
 
 clipboard_state() {
@@ -790,6 +831,26 @@ doctor() {
         fi
     fi
     [[ -r "$BORDERFIX_LIB" ]] && pass "窗口修补（共享边框/截图覆盖层）: $BORDERFIX_LIB" || note "找不到 $BORDERFIX_LIB（共享边框会变成窗口、截图覆盖层不平铺）"
+    if ptt_enabled; then
+        pass "语音消息播放: 已启用（$INJECT_LIB）"
+    elif [[ -n "${QQ_PTT_FIX_DISABLE:-}" && "${QQ_PTT_FIX_DISABLE}" != 0 ]]; then
+        note "语音消息播放: 已由 QQ_PTT_FIX_DISABLE 关闭"
+    else
+        note "语音消息播放: 缺少 $INJECT_LIB、$INJECT_ENTRY 或 $LIBDIR/qq-ptt-decode，未启用"
+    fi
+    case "$(video_player_mode)" in
+        system)
+            local va; va=$(default_video_app)
+            pass "视频播放: QQ 无法解码的视频（HEVC 等）由系统默认播放器打开（${va:-xdg-open}）"
+            ;;
+        *)
+            if [[ "${QQ_WAYLAND_FIX_VIDEO_PLAYER:-auto}" == qq ]]; then
+                note "视频播放: 已由 QQ_WAYLAND_FIX_VIDEO_PLAYER=qq 关闭转交，HEVC 等视频在 QQ 中显示为黑屏"
+            else
+                note "视频播放: 未找到 video/mp4 的默认应用，不转交，HEVC 等视频在 QQ 中显示为黑屏"
+            fi
+            ;;
+    esac
     [[ -n "${WAYLAND_DISPLAY:-}" ]] && pass "Wayland 会话: $WAYLAND_DISPLAY" || note "WAYLAND_DISPLAY 为空，不在 Wayland 会话里？"
     [[ -n "${DISPLAY:-}" ]] && pass "XWayland: $DISPLAY" || bad "DISPLAY 为空：QQ 的界面与剪贴板仍需要 XWayland"
     case "$(angle_mode)" in
@@ -798,6 +859,8 @@ doctor() {
         none)
             if [[ "${QQ_WAYLAND_FIX_ANGLE:-auto}" == auto ]] && vulkan_available && angle_vulkan_failed; then
                 note "ANGLE 后端: 默认（vulkan 在这块显卡上画不出窗口，已自动改用默认后端；QQ 更新后会重新尝试，删除 $(tilde "$ANGLE_FALLBACK") 可立即重试）"
+            elif [[ "${QQ_WAYLAND_FIX_ANGLE:-auto}" == auto ]] && vulkan_available && display_on_nvidia; then
+                pass "ANGLE 后端: 默认（显示 GPU 为 NVIDIA，vulkan 后端无法规避观看共享花屏，且可能导致窗口无法显示，故不启用）"
             else
                 note "ANGLE 后端: 默认；若观看共享花屏，可设 QQ_WAYLAND_FIX_ANGLE=swiftshader（较慢）或改用 X11，见 docs/原理详解.md#附观看共享花屏"
             fi
@@ -1029,7 +1092,8 @@ esac
 stage_flatpak_libs() {
     local f name dst
     mkdir -p "$FLATPAK_LIBDIR" || return 1
-    for f in "$SCREENSHARE_LIB" "$CLIPBOARD_LIB" "$SCREENSHOT_LIB" "$BORDERFIX_LIB" "$LIBDIR/qq-screenshot-helper"; do
+    for f in "$SCREENSHARE_LIB" "$CLIPBOARD_LIB" "$SCREENSHOT_LIB" "$BORDERFIX_LIB" "$INJECT_LIB" \
+             "$LIBDIR/qq-screenshot-helper" "$LIBDIR/qq-ptt-decode"; do
         [[ -r "$f" ]] || continue
         name=${f##*/}
         dst="$FLATPAK_LIBDIR/$name"
@@ -1037,6 +1101,17 @@ stage_flatpak_libs() {
             install -m755 "$f" "$dst" || return 1
         fi
     done
+    if [[ -d "$LIBDIR/inject" ]]; then
+        mkdir -p "$FLATPAK_LIBDIR/inject" || return 1
+        for f in "$LIBDIR/inject"/*; do
+            [[ -f "$f" ]] || continue
+            name=${f##*/}
+            dst="$FLATPAK_LIBDIR/inject/$name"
+            if ! cmp -s "$f" "$dst" 2>/dev/null; then
+                install -m644 "$f" "$dst" || return 1
+            fi
+        done
+    fi
 }
 
 QQ=$(find_qq)
@@ -1053,14 +1128,18 @@ esac
 
 keep_crash_records
 
+# 在设 LD_PRELOAD 之前查（会跑 xdg-mime），结果交给 libqq-borderfix。
+export QQ_WAYLAND_FIX_VIDEO_PLAYER="$(video_player_mode)"
+
 if is_flatpak_qq "$QQ"; then
     stage_flatpak_libs || {
         echo "linuxqq-wayland-fix: 无法准备 Flatpak 注入库目录 $FLATPAK_LIBDIR" >&2
         exit 1
     }
     preload=""
-    for lib in "$SCREENSHARE_LIB" "$CLIPBOARD_LIB" "$SCREENSHOT_LIB" "$BORDERFIX_LIB"; do
+    for lib in "$SCREENSHARE_LIB" "$CLIPBOARD_LIB" "$SCREENSHOT_LIB" "$BORDERFIX_LIB" "$INJECT_LIB"; do
         [[ "$lib" == "$CLIPBOARD_LIB" ]] && clipboard_auto_disabled && continue
+        [[ "$lib" == "$INJECT_LIB" ]] && ! ptt_enabled && continue
         [[ -r "$FLATPAK_LIBDIR/${lib##*/}" ]] && preload="${preload:+$preload:}$FLATPAK_LIBDIR/${lib##*/}"
     done
 
@@ -1071,6 +1150,8 @@ if is_flatpak_qq "$QQ"; then
         --env=XDG_SESSION_TYPE=x11
         --env=MESA_SHADER_CACHE_DISABLE="${MESA_SHADER_CACHE_DISABLE:-true}"
     )
+    ptt_enabled && [[ -r "$FLATPAK_LIBDIR/inject/main.cjs" ]] && \
+        flatpak_args+=(--env=QQ_WAYLAND_FIX_INJECT="$FLATPAK_LIBDIR/inject/main.cjs")
     [[ -x "$FLATPAK_LIBDIR/qq-screenshot-helper" ]] && \
         flatpak_args+=(--env=QQ_SCREENSHOT_HELPER="$FLATPAK_LIBDIR/qq-screenshot-helper")
     [[ "${XDG_CURRENT_DESKTOP:-}" == *KDE* ]] && \
@@ -1086,7 +1167,7 @@ if is_flatpak_qq "$QQ"; then
         fi
     fi
 
-    { echo "=== linuxqq-wayland-fix $VERSION $(date '+%F %T') flatpak:$FLATPAK_QQ_ID $* angle=$(angle_mode) icd=$icd_note clipboard=$(clipboard_state)"; } >"$LOG" 2>/dev/null || LOG=/dev/null
+    { echo "=== linuxqq-wayland-fix $VERSION $(date '+%F %T') flatpak:$FLATPAK_QQ_ID $* angle=$(angle_mode) icd=$icd_note clipboard=$(clipboard_state) video=$QQ_WAYLAND_FIX_VIDEO_PLAYER ptt=$(ptt_enabled && echo on || echo off)"; } >"$LOG" 2>/dev/null || LOG=/dev/null
 
     if [[ "${angle_arg[*]}" == --use-angle=vulkan && "${QQ_WAYLAND_FIX_ANGLE:-auto}" == auto && "$LOG" != /dev/null ]]; then
         ( watch_angle_vulkan "$$" "$@" </dev/null >>"$LOG" 2>&1 & )
@@ -1094,11 +1175,25 @@ if is_flatpak_qq "$QQ"; then
     exec flatpak run "${flatpak_args[@]}" "$FLATPAK_QQ_ID" --ozone-platform=wayland "${angle_arg[@]}" "$@" >>"$LOG" 2>&1
 fi
 
+# 记下启动器改动之前的环境，QQ 专用的 xdg-open（$LIBDIR/bin）打开链接、文件前会恢复它，
+# 免得浏览器等程序继承 XDG_SESSION_TYPE=x11 和注入库。已经记过就不再记（auto 回退重开时）。
+if [[ -z "${QQ_WAYLAND_FIX_ORIG:-}" ]]; then
+    export QQ_WAYLAND_FIX_ORIG=1
+    for var in XDG_SESSION_TYPE LD_PRELOAD MESA_SHADER_CACHE_DISABLE VK_DRIVER_FILES PATH; do
+        if [[ -v $var ]]; then
+            export "QQ_WAYLAND_FIX_ORIG_SET_$var=1" "QQ_WAYLAND_FIX_ORIG_$var=${!var}"
+        fi
+    done
+    [[ -x "$LIBDIR/bin/xdg-open" ]] && export PATH="$LIBDIR/bin:$PATH"
+fi
 preload=""
-for lib in "$SCREENSHARE_LIB" "$CLIPBOARD_LIB" "$SCREENSHOT_LIB" "$BORDERFIX_LIB"; do
+for lib in "$SCREENSHARE_LIB" "$CLIPBOARD_LIB" "$SCREENSHOT_LIB" "$BORDERFIX_LIB" "$INJECT_LIB"; do
     [[ "$lib" == "$CLIPBOARD_LIB" ]] && clipboard_auto_disabled && continue
+    [[ "$lib" == "$INJECT_LIB" ]] && ! ptt_enabled && continue
     [[ -r "$lib" ]] && preload="${preload:+$preload:}$lib"
 done
+# libqq-inject.so 让 QQ 主进程先加载这个入口（语音消息播放），再照常启动
+ptt_enabled && export QQ_WAYLAND_FIX_INJECT="$INJECT_ENTRY"
 export LD_PRELOAD="$preload${LD_PRELOAD:+:$LD_PRELOAD}"
 
 # XDG_SESSION_TYPE=x11：让 QQ 界面与音视频 SDK 不拦截共享；
@@ -1115,7 +1210,7 @@ if restrict_vulkan_icds; then
     icd_note="${icd_note%_icd.json}"
 fi
 
-{ echo "=== linuxqq-wayland-fix $VERSION $(date '+%F %T') $QQ $* angle=$(angle_mode) icd=$icd_note clipboard=$(clipboard_state)"; } >"$LOG" 2>/dev/null || LOG=/dev/null
+{ echo "=== linuxqq-wayland-fix $VERSION $(date '+%F %T') $QQ $* angle=$(angle_mode) icd=$icd_note clipboard=$(clipboard_state) video=$QQ_WAYLAND_FIX_VIDEO_PLAYER ptt=$(ptt_enabled && echo on || echo off)"; } >"$LOG" 2>/dev/null || LOG=/dev/null
 
 # auto 选了 vulkan 时盯住启动阶段（见 angle_fallback_key）。用双重 fork 脱离 QQ：
 # 监视进程不做 QQ 的子进程，退出时不会在 QQ 下面留僵尸。
