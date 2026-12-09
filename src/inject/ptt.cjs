@@ -16,7 +16,7 @@
 // 播放结束由主进程推一条 AudioSDKApi-emit / onPlayEnd，PttService 收到后 stop 并复位气泡。
 'use strict';
 
-const { app, ipcMain } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -24,6 +24,7 @@ const crypto = require('node:crypto');
 const { execFile } = require('node:child_process');
 
 const TAG = '[qq-ptt]';
+const SAVE_PREFIX = '__qqfix_ptt_save__:';
 const DECODER = path.join(__dirname, '..', 'qq-ptt-decode');
 const RENDERER_PAGE = 'app://./renderer/index.html';
 const CACHE_DIR = path.join(process.env.XDG_RUNTIME_DIR || os.tmpdir(), 'linuxqq-wayland-fix', 'ptt');
@@ -76,8 +77,8 @@ function decodeSilk(file, out) {
     });
 }
 
-// 返回 <audio> 能直接加载的地址。QQ 的 appimg:// 协议能读任意本地文件。
-async function prepare(file) {
+// 准备可播放/可导出的音频文件路径：SILK 语音先解码成 WAV，其它格式直接返回原路径。
+async function prepareFile(file) {
     const st = await fs.promises.stat(file);
     if (!st.isFile() || st.size === 0 || st.size > MAX_FILE) throw new Error('语音文件大小异常');
     const head = Buffer.alloc(10);
@@ -88,6 +89,7 @@ async function prepare(file) {
         await fh.close();
     }
     let src = file;
+    let isWav = false;
     if (head.includes('#!SILK_V3')) {
         await fs.promises.mkdir(CACHE_DIR, { recursive: true, mode: 0o700 });
         const key = crypto.createHash('sha1').update(`${file}\0${st.size}\0${st.mtimeMs}`).digest('hex');
@@ -96,8 +98,34 @@ async function prepare(file) {
             await decodeSilk(file, src);
             cleanCache();
         }
+        isWav = true;
     }
+    return { src, isWav };
+}
+
+// 返回 <audio> 能直接加载的地址。QQ 的 appimg:// 协议能读任意本地文件。
+async function prepare(file) {
+    const { src } = await prepareFile(file);
     return 'appimg://' + encodeURI(src);
+}
+
+async function savePtt(wc, file) {
+    if (!isPttFile(file)) throw new Error(`不是 QQ 的语音缓存: ${file}`);
+    const { src, isWav } = await prepareFile(file);
+    const ext = isWav ? 'wav' : (path.extname(src).replace(/^\./, '') || 'audio');
+    const base = path.basename(file, path.extname(file)) || 'ptt';
+    const win = !wc.isDestroyed() ? BrowserWindow.fromWebContents(wc) : null;
+    const res = await dialog.showSaveDialog(win || undefined, {
+        defaultPath: `${base}.${ext}`,
+        filters: [
+            { name: `${ext.toUpperCase()} 音频`, extensions: [ext] },
+            { name: '所有文件', extensions: ['*'] },
+        ],
+    });
+    if (!res.canceled && res.filePath) {
+        await fs.promises.copyFile(src, res.filePath);
+        log('已另存为语音:', res.filePath);
+    }
 }
 
 // 在发起请求的聊天窗口里调用 ptt-renderer.js 提供的播放器
@@ -197,6 +225,14 @@ function install() {
         wc.on('dom-ready', () => {
             if (wc.getURL().startsWith(RENDERER_PAGE))
                 wc.executeJavaScript(renderer).catch(error => log('聊天窗口加载播放器失败:', error && error.message || error));
+        });
+        wc.on('console-message', (event, _level, message) => {
+            const msg = typeof event === 'object' && event && typeof event.message === 'string'
+                ? event.message : message;
+            if (typeof msg === 'string' && msg.startsWith(SAVE_PREFIX)) {
+                savePtt(wc, msg.slice(SAVE_PREFIX.length))
+                    .catch(error => log('另存为语音失败:', error && error.message || error));
+            }
         });
         const id = wc.id;
         wc.once('destroyed', () => players.delete(id));

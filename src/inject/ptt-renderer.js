@@ -109,9 +109,10 @@
         }
     }
 
-    // ---------------- 右键菜单补「转文字」 ----------------
+    // ---------------- 右键菜单补「转文字」「另存为」 ----------------
     const MENU = 'aio-right-click-menu';
     const XLINK = 'http://www.w3.org/1999/xlink';
+    const SAVE_PREFIX = '__qqfix_ptt_save__:';
     let ctxTarget = null;
     let ctxTime = 0;
     document.addEventListener('contextmenu', event => {
@@ -119,40 +120,102 @@
         ctxTime = Date.now();
     }, true);
 
-    function addTranslateItem(menu) {
+    function findPttPath(owner) {
+        const seen = new WeakSet();
+        const queue = [];
+        const enqueue = (v, d) => { if (v && typeof v === 'object' && !seen.has(v)) queue.push([v, d]); };
+        const enqueueComp = c => {
+            if (!c) return;
+            enqueue(c.props, 0);
+            enqueue(c.setupState, 0);
+            enqueue(c.data, 0);
+            enqueue(c.ctx, 0);
+        };
+        enqueueComp(owner);
+        enqueueComp(owner.parent);
+        const stack = [owner.subTree];
+        let vguard = 0;
+        while (stack.length && vguard++ < 5000) {
+            const n = stack.pop();
+            if (!n || typeof n !== 'object') continue;
+            if (n.component) {
+                enqueueComp(n.component);
+                stack.push(n.component.subTree);
+            }
+            if (Array.isArray(n.children)) stack.push(...n.children);
+        }
+        let qguard = 0;
+        while (queue.length && qguard++ < 10000) {
+            const [cur, depth] = queue.shift();
+            if (seen.has(cur) || depth > 8) continue;
+            seen.add(cur);
+            let keys;
+            try { keys = Object.keys(cur); } catch { continue; }
+            for (const k of keys) {
+                if (k === 'parent' || k === 'root' || k === 'appContext' || k === 'vnode' || k === 'subTree') continue;
+                let val;
+                try { val = cur[k]; } catch { continue; }
+                if (typeof val === 'string') {
+                    if ((val.includes('/nt_data/Ptt/') || val.includes('\\nt_data\\Ptt\\')) && !val.includes('\0'))
+                        return val;
+                } else if (val && typeof val === 'object' && !(val instanceof Element) && !(val instanceof Node)) {
+                    queue.push([val, depth + 1]);
+                }
+            }
+        }
+        return null;
+    }
+
+    function cloneMenuItem(menu, template, label, iconHref, onClick) {
+        const item = template.cloneNode(true); // 不带 Vue 的事件监听
+        item.removeAttribute('id');
+        item.setAttribute('tabindex', '-1');
+        const text = item.querySelector('.q-context-menu-item__text');
+        if (text) text.textContent = label;
+        const use = item.querySelector('use');
+        if (use) use.setAttributeNS(XLINK, 'xlink:href', iconHref);
+        item.addEventListener('click', event => {
+            event.preventDefault();
+            event.stopPropagation();
+            try {
+                onClick();
+            } catch (error) {
+                console.warn(`[qq-ptt] ${label}失败`, error);
+            }
+            menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
+        }, true);
+        return item;
+    }
+
+    function addMenuItems(menu) {
         try {
             if (!(ctxTarget instanceof Element) || Date.now() - ctxTime > 2000) return;
             const container = ctxTarget.closest('.ptt-message__container');
             const el = container && container.querySelector('.ptt-element');
             if (!el) return;
             const items = [...menu.querySelectorAll('.q-context-menu-item')];
-            if (!items.length || items.some(i => (i.textContent || '').trim() === '转文字')) return;
+            if (!items.length) return;
+            const hasLabel = label => items.some(i => (i.textContent || '').trim() === label);
+            const owner = findOwner(el);
+            if (!owner) return;
+
+            const anchor = items[0];
             // 文字已经展开就不补（再点一次是收起，菜单名不对）。文字区和 .ptt-element 是兄弟节点
             const area = container.querySelector('.ptt-element__bottom-area');
-            if (area && area.style.display !== 'none') return;
-            const owner = findOwner(el);
-            if (!owner || !owner.proxy || typeof owner.proxy.handleTranslateClick !== 'function') return;
-
-            const item = items[0].cloneNode(true); // 不带 Vue 的事件监听
-            item.removeAttribute('id');
-            item.setAttribute('tabindex', '-1');
-            const text = item.querySelector('.q-context-menu-item__text');
-            if (text) text.textContent = '转文字';
-            const use = item.querySelector('use');
-            if (use) use.setAttributeNS(XLINK, 'xlink:href', '/_upper_/resource/icons/textextract_24.svg#textextract_24');
-            item.addEventListener('click', event => {
-                event.preventDefault();
-                event.stopPropagation();
-                try {
-                    owner.proxy.handleTranslateClick();
-                } catch (error) {
-                    console.warn('[qq-ptt] 转文字失败', error);
-                }
-                menu.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true }));
-            }, true);
-            items[0].before(item);
+            if (!hasLabel('转文字') && (!area || area.style.display === 'none') &&
+                owner.proxy && typeof owner.proxy.handleTranslateClick === 'function') {
+                anchor.before(cloneMenuItem(
+                    menu, anchor, '转文字', '/_upper_/resource/icons/textextract_24.svg#textextract_24',
+                    () => owner.proxy.handleTranslateClick()));
+            }
+            const pttPath = !hasLabel('另存为') ? findPttPath(owner) : null;
+            if (pttPath) {
+                anchor.before(cloneMenuItem(
+                    menu, anchor, '另存为', '/_upper_/resource/icons/download_24.svg#download_24',
+                    () => console.debug(SAVE_PREFIX + pttPath)));
+            }
         } catch (error) {
-            console.warn('[qq-ptt] 无法补上「转文字」菜单项', error);
+            console.warn('[qq-ptt] 无法补上右键菜单项', error);
         }
     }
 
@@ -164,7 +227,7 @@
     new MutationObserver(records => {
         for (const record of records)
             for (const node of record.addedNodes)
-                if (node instanceof Element && node.classList.contains(MENU)) addTranslateItem(node);
+                if (node instanceof Element && node.classList.contains(MENU)) addMenuItems(node);
         if (!pending && document.querySelector(SELECTOR)) {
             pending = true;
             requestAnimationFrame(scan);
