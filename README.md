@@ -49,9 +49,9 @@
   
 - 语音消息
 
-  Linux QQ 收到的语音消息只显示「暂不支持该功能，请用手机 QQ 查看」：QQ 的语音播放模块在 Linux 包里是 macOS 版本，加载不了。
+  Linux QQ 收到的语音消息只显示「暂不支持该功能，请用手机 QQ 查看」（QQ 的语音播放模块在 Linux 包里是 macOS 版本，加载不了），也没有发语音的入口。
 
-  修复后语音气泡恢复成 QQ 原生的样子，可以播放、暂停、拖动进度，并且支持转文字。
+  修复后语音气泡恢复成 QQ 原生的样子，可以播放、暂停、拖动进度，并且支持转文字；聊天输入栏工具区多了麦克风按钮，可以直接录制并发送语音消息，可以用 `QQ_PTT_SEND_DISABLE=1` 单独关闭。
 
   https://github.com/user-attachments/assets/5b993fe9-9b7f-4acb-bbd8-fef20a83207a
 
@@ -81,7 +81,29 @@
 
   <img width="362" height="347" alt="图片" src="https://github.com/user-attachments/assets/3f3a55d5-1162-44d3-a1aa-1d46d7a45dfc" />
 
+  和普通图片一样，双击预览用 QQ 的图片查看器打开，不用先下载；要下载原文件点卡片右下角的下载按钮（单击卡片不再直接下载）。
+
   可以用 `QQ_FILE_THUMB_DISABLE=1` 关闭。
+
+- 链接预览卡片
+
+  Linux QQ 自带的链接预览靠腾讯服务器解析，大多数链接（bilibili、GitHub、YouTube……）都没有预览。
+
+  修复后像 Discord 一样，在带链接的消息下面显示预览卡片：站点名、标题、简介和封面图，视频封面带播放键，图片链接直接显示图片，点卡片用浏览器打开。
+  为了不让发链接的人拿到你的 IP，默认只有内置名单里的大站由本机抓取，其他网站交给腾讯的解析服务；
+  `QQ_LINKCARD_FETCH=all` 让所有网站都由本机抓取，`QQ_LINKCARD_FETCH=tencent` 只用腾讯的，`QQ_LINKCARD_DISABLE=1` 关闭。见 [docs/链接预览卡片.md](docs/链接预览卡片.md)。
+
+- 群成员移出并拉黑
+
+  在你是群主或管理员的群里，右键群成员（聊天区头像/昵称或右侧群成员列表）时，菜单的「移出本群」下方会多出一项「移出本群并拉黑」，点击直接将对方移出并永久拒绝再次加群。可以用 `QQ_KICKBLOCK_DISABLE=1` 关闭。
+
+- 内置浏览器窗口尺寸
+
+  在 Wayland 平铺合成器（如 niri）上，从聊天打开腾讯频道详情或链接时，QQ 内置浏览器窗口的页面会只画在左上角约 1200×860 的区域，右边和下边是一片黑，手动改一次窗口大小才恢复。修复后在窗口被贴进布局格子、内容区尺寸追上后会自动补发一次 resize，让页面正常铺满窗口。可以用 `QQ_WINRESIZE_DISABLE=1` 关闭。
+
+- 屏幕共享工具栏位置
+
+  共享屏幕时的工具栏（标题「屏幕共享」的小窗口）在 niri 等合成器上开出来的位置偏右几百像素：QQ 先按收起态的小尺寸把它显示出来，再改成完整尺寸，而合成器只按开窗那一刻的尺寸定一次位置。修复后工具栏第一次显示就是完整尺寸，默认居中、按窗口规则定位都不再偏。可以用 `QQ_SHAREBAR_DISABLE=1` 关闭。
 
 >除此之外还有更多异常。详细的逆向分析和原理见由 Deepseek V4.1 Flash 和 Opus 5.5 排查生成的：[docs/原理详解.md](docs/原理详解.md)。
 
@@ -187,7 +209,6 @@ QQ 本体需另外安装（[官方下载](https://im.qq.com/linuxqq/)）。
   
   打包细节都在 `nix/package.nix`：NixOS 缺少的库搜索路径、EGL 平台、Vulkan ICD 路径等都在构建期补齐，不改动上游的任何文件。
   
-
 ## 使用方法
 
 安装后完全退出QQ（包括托盘），然后从应用菜单打开「**QQ（Wayland修复版）**」，一切应当开箱即用，如果有问题先自行排查，或者用 AI 进行排查，然后提交仓库 Issues。
@@ -206,6 +227,8 @@ linuxqq-wayland-fix uninstall   # 恢复原样
 ```
 
 只在 `~/.local/share/applications/` 里放同名快捷方式，不改动系统文件。卸载本工具前请先运行 `uninstall`，否则菜单里的 QQ 会消失；QQ 更新后如果原快捷方式变了（名称、图标等），再运行一次 `install` 即可。
+
+用 Gear Lever、AppImageLauncher 管理的 QQ AppImage，快捷方式本来就在 `~/.local/share/applications/` 里，`install` 会就地改写它（原文件备份，`uninstall` 还原），改成通过修复版启动那个 AppImage，Gear Lever 里照样能看到和更新 QQ；用它们更新 QQ 后快捷方式会被重写，再运行一次 `install`。没装 `linuxqq` 时，「QQ（Wayland修复版）」也会从这些快捷方式里找到 AppImage；手动放的 AppImage 用 `QQ_WAYLAND_FIX_QQ=/path/to/QQ.AppImage` 指定。
 
 ## 已知问题或解决办法
 

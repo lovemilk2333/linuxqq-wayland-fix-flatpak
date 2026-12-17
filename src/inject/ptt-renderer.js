@@ -42,32 +42,41 @@
     });
 
     // ---------------- 让气泡显示成可播放 ----------------
-    const SELECTOR = '.ptt-message_unsupported';
+    const INNER_UNSUPPORTED = '.ptt-element__unsupported';
+    const SELECTOR = `.ptt-message_unsupported, ${INNER_UNSUPPORTED}`;
     const patchedTypes = new WeakSet();
+    const patchedInstances = new WeakSet();
 
-    const isPttOwner = c => !!(c.type && c.type.components && c.type.components.PttElement &&
-        c.type.computed && c.type.computed.isSupported);
+    // 外层气泡和内层播放器各自检查 isSupported；外层未注册 PttElement 时按计算属性识别。
+    const isPttOwner = ({ type }) => !!type?.computed?.isSupported &&
+        (type.components?.PttElement ||
+            ('pttStatusAnchorId' in type.computed && 'pttTipsAnchorId' in type.computed));
+    const isPttPlayer = ({ type }) => !!type?.computed?.isSupported &&
+        'pttData' in type.computed && 'isPlaying' in type.computed &&
+        typeof type.methods?.initPttAudioData === 'function' && typeof type.methods?.play === 'function';
 
-    // 从 Vue 根节点往下找包住 el 的语音组件实例（只进入包含这条消息的分支）
-    function findOwner(el) {
+    // 内层播放器可能以 Fragment 为根，沿 VNode 路径记住候选组件，直到命中目标 DOM。
+    function findOwner(el, match = isPttOwner) {
         const row = el.closest('.ml-item') || el;
         const host = el.closest('[data-v-app]') || document.querySelector('#app');
-        const stack = [host && host._vnode];
-        let guard = 0;
+        const stack = [[host?._vnode, null]];
+        let fallback = null, guard = 0;
         while (stack.length && guard++ < 200000) {
-            const n = stack.pop();
+            const [n, parent] = stack.pop();
             if (!n || typeof n !== 'object') continue;
             if (n.el instanceof Element && !n.el.contains(row) && !row.contains(n.el)) continue;
             const c = n.component;
+            const owner = c && match(c) ? c : parent;
+            if (n.el === el && owner) return owner;
             if (c) {
-                const cel = c.subTree && c.subTree.el;
-                if (cel instanceof Element && cel.contains(el) && isPttOwner(c)) return c;
-                stack.push(c.subTree);
+                const root = c.subTree?.el;
+                if (!fallback && owner === c && root instanceof Element && root.contains(el)) fallback = c;
+                stack.push([c.subTree, owner]);
             }
-            if (Array.isArray(n.children)) stack.push(...n.children);
-            if (n.suspense) stack.push(n.suspense.activeBranch);
+            if (Array.isArray(n.children)) for (const child of n.children) stack.push([child, owner]);
+            if (n.suspense) stack.push([n.suspense.activeBranch, owner]);
         }
-        return null;
+        return fallback;
     }
 
     function alwaysSupported(computed) {
@@ -99,11 +108,12 @@
 
     function enable(el) {
         try {
-            const c = findOwner(el);
-            if (!c) return;
+            const c = findOwner(el, el.matches(INNER_UNSUPPORTED) ? isPttPlayer : isPttOwner);
+            if (!c || patchedInstances.has(c)) return;
             patchType(c);
             Object.defineProperty(c.ctx, 'isSupported', { configurable: true, get: () => true });
             forceUpdate(c);
+            patchedInstances.add(c);
         } catch (error) {
             console.warn('[qq-ptt] 无法启用语音气泡', error);
         }
@@ -196,7 +206,8 @@
             const items = [...menu.querySelectorAll('.q-context-menu-item')];
             if (!items.length) return;
             const hasLabel = label => items.some(i => (i.textContent || '').trim() === label);
-            const owner = findOwner(el);
+            const owner = findOwner(el, c => (isPttPlayer(c) || isPttOwner(c)) &&
+                typeof c.proxy?.handleTranslateClick === 'function') || findOwner(el);
             if (!owner) return;
 
             const anchor = items[0];
