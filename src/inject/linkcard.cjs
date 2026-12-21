@@ -14,12 +14,14 @@
 //   QQ 内核自己也会给消息补 textElement.linkInfo（界面上的 .link-info），实测走的是同一类服务，
 //   近期 75 条带链接的消息里只有 6 条有标题，不用它。
 //
-// 本机抓取会让网站看到你的出口 IP。发链接的人如果控制着那个网站，就能知道你在线、拿到你的 IP，
-// 所以默认只抓内置名单里的大站（KNOWN_SITES，这些站不是发链接的人能控制的），其余只问腾讯：
-//   QQ_LINKCARD_FETCH=known   默认
+// 链接卡片默认关闭：抓取链接、加载图片会让对方看到你的 IP，发链接的人可以借它判断你在线、拿到你的 IP；
+// 腾讯解析服务也会知道你查看了哪些链接。设置 QQ_LINKCARD_ENABLE=1 才启用。
+// 启用后，本机抓取仍默认只抓内置名单里的大站（KNOWN_SITES，这些站不是发链接的人能控制的），其余只问腾讯：
+//   QQ_LINKCARD_ENABLE=1      启用链接卡片（默认关闭）
+//   QQ_LINKCARD_DISABLE=1     关闭链接卡片（优先于 QQ_LINKCARD_ENABLE）
+//   QQ_LINKCARD_FETCH=known   默认（启用后）
 //   QQ_LINKCARD_FETCH=all     所有公网站点都本机抓（自己承担上面的风险）
 //   QQ_LINKCARD_FETCH=tencent 只问腾讯，本机不访问任何链接
-//   QQ_LINKCARD_DISABLE=1     关闭链接卡片
 // known 模式下，名单里的站点重定向到名单外也不跟。
 //
 // 本机抓取：独立的 Electron session（不带 QQ 的 cookie，走系统代理），只认 http/https，
@@ -612,8 +614,14 @@ function poll(wc) {
 const inject = (wc, renderer) => wc.executeJavaScript(renderer).catch(error => log('注入失败:', errMsg(error)));
 
 function install() {
-    if (process.env.QQ_LINKCARD_DISABLE && process.env.QQ_LINKCARD_DISABLE !== '0') {
+    const disabled = process.env.QQ_LINKCARD_DISABLE && process.env.QQ_LINKCARD_DISABLE !== '0';
+    const enabled = process.env.QQ_LINKCARD_ENABLE && process.env.QQ_LINKCARD_ENABLE !== '0';
+    if (disabled) {
         log('已由 QQ_LINKCARD_DISABLE 关闭');
+        return;
+    }
+    if (!enabled) {
+        log('默认关闭（设置 QQ_LINKCARD_ENABLE=1 开启）');
         return;
     }
     loadCache();

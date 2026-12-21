@@ -90,8 +90,10 @@
   Linux QQ 自带的链接预览靠腾讯服务器解析，大多数链接（bilibili、GitHub、YouTube……）都没有预览。
 
   修复后像 Discord 一样，在带链接的消息下面显示预览卡片：站点名、标题、简介和封面图，视频封面带播放键，图片链接直接显示图片，点卡片用浏览器打开。
-  为了不让发链接的人拿到你的 IP，默认只有内置名单里的大站由本机抓取，其他网站交给腾讯的解析服务；
-  `QQ_LINKCARD_FETCH=all` 让所有网站都由本机抓取，`QQ_LINKCARD_FETCH=tencent` 只用腾讯的，`QQ_LINKCARD_DISABLE=1` 关闭。见 [docs/链接预览卡片.md](docs/链接预览卡片.md)。
+  链接预览**默认关闭**：抓取链接、加载图片会让网站看到你的 IP，发链接的人可以借此判断你在线甚至拿到你的 IP，
+  链接也会发给腾讯的解析服务。设置 `QQ_LINKCARD_ENABLE=1` 开启，`QQ_LINKCARD_DISABLE=1` 强制关闭。
+  开启后为了不让发链接的人拿到你的 IP，默认只有内置名单里的大站由本机抓取，其他网站交给腾讯的解析服务；
+  `QQ_LINKCARD_FETCH=all` 让所有网站都由本机抓取，`QQ_LINKCARD_FETCH=tencent` 只用腾讯的。见 [docs/链接预览卡片.md](docs/链接预览卡片.md)。
 
 - 群成员移出并拉黑
 
