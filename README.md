@@ -81,7 +81,7 @@
 
   <img width="362" height="347" alt="图片" src="https://github.com/user-attachments/assets/3f3a55d5-1162-44d3-a1aa-1d46d7a45dfc" />
 
-  和普通图片一样，双击预览用 QQ 的图片查看器打开，不用先下载；要下载原文件点卡片右下角的下载按钮（单击卡片不再直接下载）。
+  和普通图片一样，双击预览用 QQ 的图片查看器打开，不用先下载；要下载原文件点卡片右下角的下载按钮（单击卡片不再直接下载）。下载过又删掉的图片也一样，双击不会重新下载，要下载点卡片旁边的下载按钮。
 
   可以用 `QQ_FILE_THUMB_DISABLE=1` 关闭。
 
@@ -99,6 +99,18 @@
 
   在你是群主或管理员的群里，右键群成员（聊天区头像/昵称或右侧群成员列表）时，菜单的「移出本群」下方会多出一项「移出本群并拉黑」，点击直接将对方移出并永久拒绝再次加群。可以用 `QQ_KICKBLOCK_DISABLE=1` 关闭。
 
+- 会话列表多选移除
+
+  QQ 的会话列表只能一个个右键「从消息列表中移除」。现在右键会话的菜单里多了一项「多选」：点会话勾选或取消，按住 Shift 点可以连选一整段，列表底部的「全选」勾上除置顶以外的所有会话，再点「移除」一次清掉；按 Esc 或点「取消」退出。效果和 QQ 自己的「从消息列表中移除」相同。可以用 `QQ_MULTIREMOVE_DISABLE=1` 关闭。
+
+- 悬停显示发送时间
+
+  QQ 只有把鼠标停在消息内容上满 1 秒，才会在昵称旁边显示发送时间，停在头像、昵称或气泡旁边的空白处都没有反应。修复后鼠标停在整条消息的任何位置都会马上显示，位置和格式与 QQ 自己的相同。可以用 `QQ_HOVERTIME_DISABLE=1` 关闭。
+
+- 聊天消息翻译
+
+  右键文本聊天气泡，选择「翻译」，翻译结果会显示在消息下方，点击译文气泡可以关闭。默认翻译成简体中文，设置 `QQ_TRANSLATE_TARGET=en`、`ja` 等语言代码可以改变目标语言，设置 `QQ_TRANSLATE_DISABLE=1` 关闭。只有点了「翻译」的那条消息会发给微软必应，不需要 API 密钥。设置 `QQ_TRANSLATE_FALLBACK=1` 后，必应失败时会依次改用 MyMemory（按它的条款会长期保存收到的文字）和 Google，鼠标停在译文上可以看到是哪一家翻译的。
+
 - 内置浏览器窗口尺寸
 
   在 Wayland 平铺合成器（如 niri）上，从聊天打开腾讯频道详情或链接时，QQ 内置浏览器窗口的页面会只画在左上角约 1200×860 的区域，右边和下边是一片黑，手动改一次窗口大小才恢复。修复后在窗口被贴进布局格子、内容区尺寸追上后会自动补发一次 resize，让页面正常铺满窗口。可以用 `QQ_WINRESIZE_DISABLE=1` 关闭。
@@ -106,6 +118,18 @@
 - 屏幕共享工具栏位置
 
   共享屏幕时的工具栏（标题「屏幕共享」的小窗口）在 niri 等合成器上开出来的位置偏右几百像素：QQ 先按收起态的小尺寸把它显示出来，再改成完整尺寸，而合成器只按开窗那一刻的尺寸定一次位置。修复后工具栏第一次显示就是完整尺寸，默认居中、按窗口规则定位都不再偏。可以用 `QQ_SHAREBAR_DISABLE=1` 关闭。
+
+- 资料卡弹出位置
+
+  在 Wayland 下点头像、群名时，资料卡会出现在屏幕中央，有的桌面上还会被 QQ 主窗口盖住。原因是资料卡是一个独立窗口，而 Wayland 不让普通窗口自己决定位置和层级。修复后资料卡是贴着主窗口的弹出层，出现在点击的地方，总在主窗口上面，点别处照常收起。可以用 `QQ_PROFILECARD_FIX_DISABLE=1` 关闭。
+
+- 输入法浮窗位置
+
+  在 niri、sway 上用 fcitx5 时，点进 QQ 输入框或切换输入法，提示浮窗、候选窗会先出现在窗口角落或上一次光标的位置，打出第一个字母后才跳到输入框。原因是 QQ 自带的 Chromium 144 要等合成器回复才发送光标位置，而这两个合成器只在输入法提交内容时才回复。修复后光标位置立即发送，和 Chromium 上游的修法相同。可以用 `QQ_IME_FIX_DISABLE=1` 关闭。
+
+- 深浅色跟随系统实时切换
+
+  用 Noctalia、matugen 等工具切换系统深浅色时，QQ 有时停在启动时的主题，要重启才变。原因是 QQ 自带的 Chromium 144 除了 xdg-desktop-portal 的 `color-scheme`，还会按 GTK 窗口背景色判断深浅，而写进 `gtk.css` 的配色只在 QQ 启动时读一次，旧颜色会把 portal 的结果盖掉。修复后以 portal 的设置为准，切换后立即生效；在 QQ 里自己指定的浅色 / 深色不受影响。可以用 `QQ_THEMESYNC_DISABLE=1` 关闭。
 
 >除此之外还有更多异常。详细的逆向分析和原理见由 Deepseek V4.1 Flash 和 Opus 5.5 排查生成的：[docs/原理详解.md](docs/原理详解.md)。
 
@@ -143,6 +167,18 @@ QQ 本体需另外安装（[官方下载](https://im.qq.com/linuxqq/)）。
   sudo dnf install ./linuxqq-wayland-fix-*.fc43.x86_64.rpm         # Fedora 43+
   sudo pacman -U ./linuxqq-wayland-fix-*.pkg.tar.zst              # Arch（需先装好 linuxqq）
   ```
+
+  arm64（aarch64）设备使用下面的包：
+
+  ```bash
+  sudo apt install ./linuxqq-wayland-fix_*debian12_arm64.deb     # Debian 12+
+  sudo apt install ./linuxqq-wayland-fix_*ubuntu24.04_arm64.deb  # Ubuntu 24.04+
+  sudo dnf install ./linuxqq-wayland-fix-*.fc43.aarch64.rpm        # Fedora 43+
+  ```
+
+  Releases 里没有 arm64 的 Arch 包，在 arm64 设备上使用 Arch Linux 时，请安装上面的 AUR 包，它会在本机从源码编译。
+
+  > 有几项修复是针对 x86_64 版 QQ 的机器码编写的，在 arm64 上不生效：输入法浮窗位置、显示器坐标不从 0 开始时共享屏幕的防闪退、niri 26.04 上的屏幕共享画面。详细的见 [arm64 上不生效的修复](docs/常见问题与排错.md#arm64-上不生效的修复)。
 
 - 源码
 
@@ -220,6 +256,20 @@ QQ 本体需另外安装（[官方下载](https://im.qq.com/linuxqq/)）。
 ```
 linuxqq-wayland-fix --doctor
 ```
+
+QQ 会在后台自己热更新。想停在当前版本，启动前设置环境变量 `QQ_HOTUPDATE_DISABLE=1`（默认不屏蔽）。从应用菜单启动也要生效的话，写进 `~/.config/environment.d/`，注销再登录：
+
+```bash
+mkdir -p ~/.config/environment.d
+echo QQ_HOTUPDATE_DISABLE=1 >> ~/.config/environment.d/linuxqq-wayland-fix.conf
+```
+
+`environment.d` 由 systemd 用户会话读取，不用 systemd 的系统请写到桌面自己的环境变量配置里。`linuxqq-wayland-fix --doctor` 能看到有没有屏蔽。注意：
+
+- 只拦 QQ 的更新请求，不改系统文件，主题图片照常显示；
+- 只对从修复版启动的 QQ 有效；
+- 屏蔽之前已经下载好的更新，下次启动 QQ 时仍会装上；
+- 用包管理器更新 QQ 不受影响；QQ 以后换了更新地址，这个开关可能会失效。
 
 想让应用菜单里原来的「QQ」直接启动修复版，可以覆盖原生 QQ 快捷方式（「QQ（Wayland修复版）」会同时隐藏）：
 

@@ -23,6 +23,12 @@ if (!off('QQ_PTT_FIX_DISABLE')) {
 }
 
 try {
+    require('./hotupdate.cjs').install();
+} catch (error) {
+    console.error('[qq-inject] 屏蔽热更新加载失败:', error && error.stack || error);
+}
+
+try {
     require('./flashcard.cjs').install();
 } catch (error) {
     console.error('[qq-inject] 闪传卡片修复加载失败:', error && error.stack || error);
@@ -47,6 +53,24 @@ try {
 }
 
 try {
+    require('./hovertime.cjs').install();
+} catch (error) {
+    console.error('[qq-inject] 悬停显示发送时间加载失败:', error && error.stack || error);
+}
+
+try {
+    require('./translate.cjs').install();
+} catch (error) {
+    console.error('[qq-inject] 聊天翻译加载失败:', error && error.stack || error);
+}
+
+try {
+    require('./multiremove.cjs').install();
+} catch (error) {
+    console.error('[qq-inject] 会话列表多选移除加载失败:', error && error.stack || error);
+}
+
+try {
     require('./winresize.cjs').install();
 } catch (error) {
     console.error('[qq-inject] 内置浏览器窗口尺寸修复加载失败:', error && error.stack || error);
@@ -56,6 +80,18 @@ try {
     require('./sharebar.cjs').install();
 } catch (error) {
     console.error('[qq-inject] 屏幕共享工具栏开窗尺寸修复加载失败:', error && error.stack || error);
+}
+
+try {
+    require('./profilecard.cjs').install();
+} catch (error) {
+    console.error('[qq-inject] 资料卡弹出位置修复加载失败:', error && error.stack || error);
+}
+
+try {
+    require('./themesync.cjs').install();
+} catch (error) {
+    console.error('[qq-inject] 深浅色跟随系统加载失败:', error && error.stack || error);
 }
 
 require(original);
